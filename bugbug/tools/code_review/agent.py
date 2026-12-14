@@ -58,10 +58,7 @@ from bugbug.tools.code_review.utils import (
     format_patch_set,
 )
 from bugbug.tools.core.data_types import CommentCategory, CommentSeverity
-from bugbug.tools.core.exceptions import (
-    LargeDiffError,
-    RecursionLimitError,
-)
+from bugbug.tools.core.exceptions import RecursionLimitError
 from bugbug.tools.core.llms import DEFAULT_ANTHROPIC_MODEL, get_tokenizer
 from bugbug.tools.core.platforms.base import Patch
 
@@ -317,9 +314,6 @@ class CodeReviewTool(GenerativeModelTool):
 
     async def run(self, patch: Patch) -> CodeReviewToolResponse:
         await patch.load()
-        if self.count_tokens(patch.raw_diff) > 21000:
-            raise LargeDiffError("The diff is too large")
-
         patch_summary = self.patch_summarizer.run(patch)
         stack = await load_patch_stack(patch)
 
