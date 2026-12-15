@@ -51,11 +51,12 @@ def is_context_window_exceeded_error(error: Exception) -> bool:
     such as "prompt is too long" (Anthropic) or "maximum context length" (OpenAI).
     """
     seen = set()
-    while error is not None and id(error) not in seen:
-        seen.add(id(error))
-        if getattr(error, "status_code", None) == 400 and any(
-            marker in str(error).lower() for marker in _CONTEXT_WINDOW_ERROR_MARKERS
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if getattr(current, "status_code", None) == 400 and any(
+            marker in str(current).lower() for marker in _CONTEXT_WINDOW_ERROR_MARKERS
         ):
             return True
-        error = error.__cause__ or error.__context__
+        current = current.__cause__ or current.__context__
     return False
