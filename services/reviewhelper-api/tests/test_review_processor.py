@@ -172,3 +172,34 @@ async def test_submit_review_to_phabricator_posts_through_async_helpers(monkeypa
     create_comment.assert_awaited_once()
     assert create_comment.await_args.args == (284711,)
     assert "(Reviewing [Diff 1234567]" in create_comment.await_args.kwargs["message"]
+
+
+@pytest.mark.asyncio
+async def test_process_review_maps_context_window_error_to_permanent_error(
+    monkeypatch,
+):
+    from bugbug.tools.core.exceptions import ContextWindowExceededError
+
+    class FakePatch:
+        def __init__(self, revision_id, diff_id):
+            pass
+
+        async def is_accessible(self):
+            return True
+
+        def is_public(self):
+            return True
+
+    class FakeTool:
+        async def run(self, patch):
+            raise ContextWindowExceededError("too large")
+
+    monkeypatch.setattr(review_processor, "PhabricatorPatch", FakePatch)
+    monkeypatch.setattr(review_processor, "get_code_review_tool", lambda: FakeTool())
+
+    review_request = ReviewRequest(
+        platform=Platform.PHABRICATOR, revision_id=284711, diff_id=1234567
+    )
+
+    with pytest.raises(review_processor.ReviewProcessingError, match="context window"):
+        await review_processor.process_review(review_request)

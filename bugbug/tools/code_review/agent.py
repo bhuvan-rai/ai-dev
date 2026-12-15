@@ -58,8 +58,12 @@ from bugbug.tools.code_review.utils import (
     format_patch_set,
 )
 from bugbug.tools.core.data_types import CommentCategory, CommentSeverity
-from bugbug.tools.core.exceptions import RecursionLimitError
-from bugbug.tools.core.llms import DEFAULT_ANTHROPIC_MODEL, get_tokenizer
+from bugbug.tools.core.exceptions import (
+    ContextWindowExceededError,
+    RecursionLimitError,
+    is_context_window_exceeded_error,
+)
+from bugbug.tools.core.llms import DEFAULT_ANTHROPIC_MODEL
 from bugbug.tools.core.platforms.base import Patch
 
 logger = getLogger(__name__)
@@ -92,9 +96,6 @@ class CodeReviewTool(GenerativeModelTool):
 
         self.target_software = target_software
 
-        self._tokenizer = get_tokenizer(
-            llm.model_name if hasattr(llm, "model_name") else ""
-        )
         self.is_experiment_env = os.getenv("EXPERIMENT_ENV", "no").lower() in (
             "1",
             "yes",
@@ -209,9 +210,6 @@ class CodeReviewTool(GenerativeModelTool):
 
         return cls(**kwargs)
 
-    def count_tokens(self, text):
-        return len(self._tokenizer.encode(text))
-
     async def generate_initial_prompt(
         self,
         patch: Patch,
@@ -313,6 +311,16 @@ class CodeReviewTool(GenerativeModelTool):
         return result["structured_response"].comments[:1]
 
     async def run(self, patch: Patch) -> CodeReviewToolResponse:
+        try:
+            return await self._run(patch)
+        except Exception as e:
+            if is_context_window_exceeded_error(e):
+                raise ContextWindowExceededError(
+                    "The patch is too large for the model's context window"
+                ) from e
+            raise
+
+    async def _run(self, patch: Patch) -> CodeReviewToolResponse:
         await patch.load()
         patch_summary = self.patch_summarizer.run(patch)
         stack = await load_patch_stack(patch)

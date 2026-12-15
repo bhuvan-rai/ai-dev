@@ -11,7 +11,10 @@ from app.config import settings
 from app.database.models import GeneratedComment, ReviewRequest
 from app.enums import Platform
 from bugbug.tools.core.data_types import CommentSeverity, InlineComment
-from bugbug.tools.core.exceptions import RecursionLimitError
+from bugbug.tools.core.exceptions import (
+    ContextWindowExceededError,
+    RecursionLimitError,
+)
 from bugbug.tools.core.platforms.phabricator import (
     PhabricatorPatch,
     create_inline_comment,
@@ -87,6 +90,10 @@ async def process_review(
 
     try:
         result = await tool.run(patch)
+    except ContextWindowExceededError as e:
+        raise ReviewProcessingError(
+            "The diff is too large for the model's context window."
+        ) from e
     except RecursionLimitError as e:
         raise ReviewProcessingError(
             "Review Helper could not complete the review within the configured agent step limit."

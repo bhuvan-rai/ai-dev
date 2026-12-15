@@ -2332,7 +2332,6 @@ def test_run_appends_scope_suggestion_last():
     patch.raw_diff = "diff"
     patch.load = AsyncMock()
 
-    tool.count_tokens = MagicMock(return_value=10)
     tool._agent_model = "model-x"
     tool.patch_summarizer = MagicMock()
     tool.patch_summarizer.run = MagicMock(return_value="summary")
@@ -2634,3 +2633,53 @@ def test_searchfox_tools_say_they_do_not_see_the_stack():
         assert "without this patch or its stack" in searchfox_tool.description, (
             f"`{searchfox_tool.name}` should say that Searchfox does not see the stack."
         )
+
+
+def test_run_wraps_context_window_error():
+    pytest.importorskip("langchain")
+    from bugbug.tools.core.exceptions import ContextWindowExceededError
+
+    error = Exception("prompt is too long: 250000 tokens > 200000 maximum")
+    error.status_code = 400
+
+    tool = _make_scope_tool(PatchScopeResponse(comments=[]))
+    tool.target_software = "Mozilla Firefox"
+    tool.patch_summarizer = MagicMock()
+    tool.patch_summarizer.run = MagicMock(side_effect=error)
+
+    patch = make_patch("--- a/f.txt\n+++ b/f.txt\n@@ -0,0 +1,2 @@\n+a\n+b\n")
+    patch.load = AsyncMock()
+
+    with pytest.raises(ContextWindowExceededError):
+        asyncio.run(tool.run(patch))
+
+
+def test_run_reraises_other_errors():
+    pytest.importorskip("langchain")
+
+    tool = _make_scope_tool(PatchScopeResponse(comments=[]))
+    tool.target_software = "Mozilla Firefox"
+    tool.patch_summarizer = MagicMock()
+    tool.patch_summarizer.run = MagicMock(side_effect=RuntimeError("boom"))
+
+    patch = make_patch("--- a/f.txt\n+++ b/f.txt\n@@ -0,0 +1,2 @@\n+a\n+b\n")
+    patch.load = AsyncMock()
+
+    with pytest.raises(RuntimeError, match="boom"):
+        asyncio.run(tool.run(patch))
+
+
+def test_is_context_window_exceeded_error_walks_cause_chain():
+    from bugbug.tools.core.exceptions import is_context_window_exceeded_error
+
+    provider_error = Exception("prompt is too long: 250000 tokens > 200000 maximum")
+    provider_error.status_code = 400
+    wrapper = RuntimeError("model call failed")
+    wrapper.__cause__ = provider_error
+
+    assert is_context_window_exceeded_error(wrapper), (
+        "A wrapped prompt-too-long error should still be recognised."
+    )
+    assert not is_context_window_exceeded_error(RuntimeError("boom")), (
+        "An unrelated error should not be treated as a prompt-too-long error."
+    )

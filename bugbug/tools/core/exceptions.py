@@ -29,3 +29,33 @@ class RunawayGenerationError(ModelResultError):
 
 class RecursionLimitError(ModelResultError):
     """Occurs when the agent exceeds the maximum number of recursive steps."""
+
+
+class ContextWindowExceededError(ModelResultError):
+    """Occurs when the prompt is larger than the model's context window."""
+
+
+_CONTEXT_WINDOW_ERROR_MARKERS = (
+    "prompt is too long",
+    "input is too long",
+    "maximum context length",
+    "exceed context limit",
+    "exceeds the maximum number of tokens",
+)
+
+
+def is_context_window_exceeded_error(error: Exception) -> bool:
+    """Return True if the error, or one of its causes, is a prompt-too-long error.
+
+    Providers report this as a generic bad request (HTTP 400) with a message
+    such as "prompt is too long" (Anthropic) or "maximum context length" (OpenAI).
+    """
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if getattr(error, "status_code", None) == 400 and any(
+            marker in str(error).lower() for marker in _CONTEXT_WINDOW_ERROR_MARKERS
+        ):
+            return True
+        error = error.__cause__ or error.__context__
+    return False
