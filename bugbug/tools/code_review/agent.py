@@ -16,6 +16,7 @@ from langchain.agents.middleware import TodoListMiddleware
 from langchain.agents.structured_output import ProviderStrategy, ToolStrategy
 from langchain.chat_models import BaseChatModel, init_chat_model
 from langchain.messages import HumanMessage
+from langchain_core.exceptions import ContextOverflowError
 from langgraph.errors import GraphRecursionError
 from unidiff import PatchSet
 
@@ -58,11 +59,7 @@ from bugbug.tools.code_review.utils import (
     format_patch_set,
 )
 from bugbug.tools.core.data_types import CommentCategory, CommentSeverity
-from bugbug.tools.core.exceptions import (
-    ContextWindowExceededError,
-    RecursionLimitError,
-    is_context_window_exceeded_error,
-)
+from bugbug.tools.core.exceptions import RecursionLimitError
 from bugbug.tools.core.llms import DEFAULT_ANTHROPIC_MODEL
 from bugbug.tools.core.platforms.base import Patch
 
@@ -313,12 +310,10 @@ class CodeReviewTool(GenerativeModelTool):
     async def run(self, patch: Patch) -> CodeReviewToolResponse:
         try:
             return await self._run(patch)
-        except Exception as e:
-            if is_context_window_exceeded_error(e):
-                raise ContextWindowExceededError(
-                    "The patch is too large for the model's context window"
-                ) from e
-            raise
+        except ContextOverflowError as e:
+            raise ContextOverflowError(
+                "The review exceeded the model's context window."
+            ) from e
 
     async def _run(self, patch: Patch) -> CodeReviewToolResponse:
         await patch.load()

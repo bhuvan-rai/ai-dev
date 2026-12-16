@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
+from langchain_core.exceptions import ContextOverflowError
 from unidiff import PatchSet
 
 from bugbug.tools.code_review import data_types, langchain_tools, review_context
@@ -2636,27 +2637,23 @@ def test_searchfox_tools_say_they_do_not_see_the_stack():
 
 
 def test_run_wraps_context_window_error():
-    pytest.importorskip("langchain")
-    from bugbug.tools.core.exceptions import ContextWindowExceededError
-
-    error = Exception("prompt is too long: 250000 tokens > 200000 maximum")
-    error.status_code = 400
-
     tool = _make_scope_tool(PatchScopeResponse(comments=[]))
     tool.target_software = "Mozilla Firefox"
     tool.patch_summarizer = MagicMock()
-    tool.patch_summarizer.run = MagicMock(side_effect=error)
+    tool.patch_summarizer.run = MagicMock(
+        side_effect=ContextOverflowError("prompt is too long")
+    )
 
     patch = make_patch("--- a/f.txt\n+++ b/f.txt\n@@ -0,0 +1,2 @@\n+a\n+b\n")
     patch.load = AsyncMock()
 
-    with pytest.raises(ContextWindowExceededError):
+    with pytest.raises(
+        ContextOverflowError, match="exceeded the model's context window"
+    ):
         asyncio.run(tool.run(patch))
 
 
 def test_run_reraises_other_errors():
-    pytest.importorskip("langchain")
-
     tool = _make_scope_tool(PatchScopeResponse(comments=[]))
     tool.target_software = "Mozilla Firefox"
     tool.patch_summarizer = MagicMock()
@@ -2667,19 +2664,3 @@ def test_run_reraises_other_errors():
 
     with pytest.raises(RuntimeError, match="boom"):
         asyncio.run(tool.run(patch))
-
-
-def test_is_context_window_exceeded_error_walks_cause_chain():
-    from bugbug.tools.core.exceptions import is_context_window_exceeded_error
-
-    provider_error = Exception("prompt is too long: 250000 tokens > 200000 maximum")
-    provider_error.status_code = 400
-    wrapper = RuntimeError("model call failed")
-    wrapper.__cause__ = provider_error
-
-    assert is_context_window_exceeded_error(wrapper), (
-        "A wrapped prompt-too-long error should still be recognised."
-    )
-    assert not is_context_window_exceeded_error(RuntimeError("boom")), (
-        "An unrelated error should not be treated as a prompt-too-long error."
-    )

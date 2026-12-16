@@ -11,6 +11,7 @@ from app.review_processor import (
     format_inline_comment_content,
     summarize_severities,
 )
+from langchain_core.exceptions import ContextOverflowError
 
 from bugbug.tools.core.data_types import (
     CommentCategory,
@@ -178,8 +179,6 @@ async def test_submit_review_to_phabricator_posts_through_async_helpers(monkeypa
 async def test_process_review_maps_context_window_error_to_permanent_error(
     monkeypatch,
 ):
-    from bugbug.tools.core.exceptions import ContextWindowExceededError
-
     class FakePatch:
         def __init__(self, revision_id, diff_id):
             pass
@@ -192,7 +191,7 @@ async def test_process_review_maps_context_window_error_to_permanent_error(
 
     class FakeTool:
         async def run(self, patch):
-            raise ContextWindowExceededError("too large")
+            raise ContextOverflowError("prompt is too long")
 
     monkeypatch.setattr(review_processor, "PhabricatorPatch", FakePatch)
     monkeypatch.setattr(review_processor, "get_code_review_tool", lambda: FakeTool())
